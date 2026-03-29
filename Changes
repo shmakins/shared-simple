@@ -1,0 +1,6 @@
+Revision history for Perl extension Shared::Simple.
+
+0.01  Sun Mar 29 16:28:10 2026
+	- original version; created by h2xs 1.23 with options
+		-A -n Shared::Simple
+
