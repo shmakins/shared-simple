@@ -1,30 +1,99 @@
 Shared-Simple version 0.01
 ==========================
 
+Shared::Simple - Inter-process shared memory key-value store
+
+
+DESCRIPTION
+
+Shared::Simple provides a persistent, named key-value store backed by
+POSIX shared memory (shm_open/mmap).  Multiple processes can open the
+same named segment simultaneously; reads and writes are serialised with
+a process-shared POSIX mutex.  The underlying hash table resizes
+automatically when it runs out of space.
+
+
+SYNOPSIS
+
+    use Shared::Simple;
+
+    # Create or attach to a named shared memory segment
+    my $shm = Shared::Simple->new('myapp');
+
+    # Store a value
+    $shm->put('greeting', 'hello');
+
+    # Retrieve a value
+    my $val = $shm->get('greeting');   # 'hello'
+
+    # Missing key returns undef
+    my $x = $shm->get('nosuchkey');    # undef
+
+
+METHODS
+
+  new($name)
+    Opens or creates a POSIX shared memory segment identified by $name.
+    The first process initialises the segment; subsequent processes attach
+    to the existing one.  Waits up to 5 seconds for concurrent
+    initialisation before croaking.  Returns a blessed Shared::Simple
+    object.
+
+  put($key, $value)
+    Stores $value under $key.  Overwrites any existing value for the key.
+    Both arguments must be defined, non-empty strings.  $value must not
+    exceed 32 bytes.  Returns 1 on success; croaks on error.
+
+  get($key)
+    Returns the stored string for $key, or undef if the key does not
+    exist.  $key must be a defined, non-empty string.
+
+
+CONCURRENCY
+
+All operations acquire a process-shared POSIX mutex before touching
+shared memory.  On Linux, the mutex is configured as robust: if a
+process dies while holding the lock, the next caller recovers it
+automatically (EOWNERDEAD handling).  This recovery is not available
+on macOS.
+
+
+LIMITATIONS
+
+  * Values are limited to 32 bytes.
+  * The shared memory segment persists until explicitly unlinked (e.g.
+    shm_unlink(3)); destroying the Perl object only detaches the mapping.
+
 
 INSTALLATION
 
-To install this module type the following:
+    perl Makefile.PL
+    make
+    make test
+    make install
 
-   perl Makefile.PL
-   make
-   make test
-   make install
 
 DEPENDENCIES
 
-This module requires these other modules and libraries:
+  Build:
+    ExtUtils::MakeMaker
 
-  blah blah blah
+  System libraries (linked automatically by Makefile.PL):
+    macOS  : libpthread
+    Linux  : librt, libpthread
+
+  No Perl module runtime dependencies.
+
+
+PERL VERSION
+
+Requires Perl 5.34.1 or later.
+
 
 COPYRIGHT AND LICENCE
-
-Put the correct copyright and licence information here.
 
 Copyright (C) 2026 by Denys Fisher
 
 This library is free software; you can redistribute it and/or modify
 it under the same terms as Perl itself, either Perl version 5.34.1 or,
 at your option, any later version of Perl 5 you may have available.
-
-
