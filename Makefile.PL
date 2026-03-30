@@ -16,6 +16,7 @@ WriteMakefile(
     PREREQ_PM         => {},
     ABSTRACT_FROM     => 'lib/Shared/Simple.pm',
     AUTHOR            => 'Denys Fisher <shmakins@gmail.com>',
+    LICENSE           => 'perl',
     LIBS              => [$libs],
     DEFINE            => $define,
     INC               => '-I. -Isrc',
