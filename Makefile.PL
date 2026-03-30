@@ -1,4 +1,4 @@
-use 5.034001;
+use 5.010;
 use ExtUtils::MakeMaker;
 
 my ($libs, $define);

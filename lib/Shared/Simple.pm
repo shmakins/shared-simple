@@ -1,6 +1,6 @@
 package Shared::Simple;
 
-use 5.034001;
+use 5.010;
 use strict;
 use warnings;
 
