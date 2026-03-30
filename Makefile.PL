@@ -1,19 +1,23 @@
 use 5.034001;
 use ExtUtils::MakeMaker;
-# See lib/ExtUtils/MakeMaker.pm for details of how to influence
-# the contents of the Makefile that is written.
+
+my ($libs, $define);
+if ($^O eq 'darwin') {
+    $libs   = '-lpthread';
+    $define = '-D_DARWIN_C_SOURCE';
+} else {
+    $libs   = '-lrt -lpthread';
+    $define = '-D_POSIX_C_SOURCE=200809L';
+}
+
 WriteMakefile(
     NAME              => 'Shared::Simple',
-    VERSION_FROM      => 'lib/Shared/Simple.pm', # finds $VERSION, requires EU::MM from perl >= 5.5
-    PREREQ_PM         => {}, # e.g., Module::Name => 1.1
-    ABSTRACT_FROM     => 'lib/Shared/Simple.pm', # retrieve abstract from module
-    AUTHOR            => 'Denys Fisher <dfisher@p1s.plx.sd.apple.com>',
-    #LICENSE           => 'perl',
-    #Value must be from legacy list of licenses here
-    #https://metacpan.org/pod/Module::Build::API
-    LIBS              => [''], # e.g., '-lm'
-    DEFINE            => '', # e.g., '-DHAVE_SOMETHING'
-    INC               => '-I.', # e.g., '-I. -I/usr/include/other'
-	# Un-comment this if you add C files to link with later:
-    # OBJECT            => '$(O_FILES)', # link all the C files too
+    VERSION_FROM      => 'lib/Shared/Simple.pm',
+    PREREQ_PM         => {},
+    ABSTRACT_FROM     => 'lib/Shared/Simple.pm',
+    AUTHOR            => 'Denys Fisher <shmakins@gmail.com>',
+    LIBS              => [$libs],
+    DEFINE            => $define,
+    INC               => '-I. -Isrc',
+    OBJECT            => 'Simple$(OBJ_EXT) src/shared.c src/oa_hash.c',
 );
