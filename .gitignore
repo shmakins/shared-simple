@@ -4,14 +4,17 @@ blib/
 pm_to_blib
 MYMETA.json
 MYMETA.yml
+README
+MANIFEST.bak
+Makefile.old
 
 # XS compiled files
 Simple.c
-Simple.o
 Simple.bs
 *.so
 *.bundle
 *.dylib
+*.o
 
 # Build directories
 _build/
