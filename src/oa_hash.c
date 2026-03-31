@@ -1,9 +1,11 @@
 #include "oa_hash.h"
+#include "log.h"
 
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <unistd.h>
 #define NOTHING_IS_UPDATED UINT64_MAX
 
 static SLOT_TYPE next4(size_t x)
@@ -139,6 +141,7 @@ static int find_index(HashTable *ht, const char *key, HashIndexEntry** res, Stat
         }
         index = (index + 1) % capacity; // Linear probing
         if (index == start_index) {
+            LOG("find_index: full circle, key='%s' capacity=%u\n", key, capacity);
             *res = 0; // Came full circle, not found
             return -1;
         }
@@ -200,12 +203,15 @@ size_t ht_table_size(uint32_t index_len, uint32_t data_len) {
 }
 
 OA_HASH_ERR ht_insert(HashTable *ht, const char *key, const char value[VALUE_SIZE], Stats *stats) {
-    if (ht->sizes->current_update != NOTHING_IS_UPDATED) {
+    uint64_t cur = atomic_load_explicit(&ht->sizes->current_update, memory_order_acquire);
+    if (cur != NOTHING_IS_UPDATED) {
+        LOG("ht_insert: invalid state, current_update=%" PRIu64 " key='%s'\n", cur, key);
         return OA_HASH_INVALD_STATE;
     }
     HashIndexEntry *ht_index = 0;
     int index = find_index(ht, key, &ht_index, stats);
     if (!ht_index) {
+        LOG("ht_insert: index full, key='%s'\n", key);
         if (stats) stats->reallocates++;
         return OA_HASH_ERR_INDEX_FULL;
     }
@@ -216,9 +222,11 @@ OA_HASH_ERR ht_insert(HashTable *ht, const char *key, const char value[VALUE_SIZ
     } else {
         uint32_t key_size = next4(strlen(key) + 1);
         uint32_t data_size = key_size + VALUE_SLOTS;
-        Sizes capacities =  { .storable = atomic_load_explicit(&ht->sizes->capacities, memory_order_acquire) };
-        Sizes sizes = { .storable = atomic_load_explicit(&ht->sizes->sizes, memory_order_acquire) };
+        Sizes capacities = { .storable = atomic_load_explicit(&ht->sizes->capacities, memory_order_acquire) };
+        Sizes sizes       = { .storable = atomic_load_explicit(&ht->sizes->sizes,      memory_order_acquire) };
         if (capacities.data <= sizes.data + data_size) {
+            LOG("ht_insert: data full, key='%s' used=%u cap=%u need=%u\n",
+                key, sizes.data, capacities.data, sizes.data + data_size);
             if (stats) stats->reallocates++;
             return OA_HASH_ERR_DATA_FULL;
         }
@@ -231,7 +239,9 @@ OA_HASH_ERR ht_insert(HashTable *ht, const char *key, const char value[VALUE_SIZ
 }
 
 OA_HASH_ERR ht_lookup(HashTable *ht, const char *key, HashEntry *entry) {
-    if (ht->sizes->current_update != NOTHING_IS_UPDATED) {
+    uint64_t cur = atomic_load_explicit(&ht->sizes->current_update, memory_order_acquire);
+    if (cur != NOTHING_IS_UPDATED) {
+        LOG("ht_lookup: invalid state, current_update=%" PRIu64 " key='%s'\n", cur, key);
         return OA_HASH_INVALD_STATE;
     }
     HashIndexEntry *ht_index = 0;

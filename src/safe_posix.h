@@ -5,12 +5,14 @@
 #ifndef SAFE_POSIX_H
 #define SAFE_POSIX_H
 
+#include "log.h"
+#include <errno.h>
+
 #define SAFE_POSIX_CALL_WITH_RES(val, call, error_code)           \
 do {                                                              \
     val = (call);                                                 \
     if (val == error_code) {                                      \
-        fprintf(stderr, "[ERR] in %s:%d: ", __FILE__, __LINE__);  \
-        perror(#call);                                            \
+        LOG_ERR("%s: %s", #call, strerror(errno));                \
         goto ERROR_BLOCK;                                         \
     }                                                             \
 } while(0)
@@ -24,16 +26,16 @@ do {                                                              \
 do {                                                              \
     int res = (call);                                             \
     if (!res) {                                                   \
-        fprintf(stderr, "[ERR] in %s:%d: %s -> %s", __FILE__, __LINE__, #call, strerror(res));  \
+        LOG_ERR("%s: %s", #call, strerror(res));                  \
         goto ERROR_BLOCK;                                         \
     }                                                             \
 } while (0)
 
-#define SAFE_PTHREAD_0CALL(call)                                   \
+#define SAFE_PTHREAD_0CALL(call)                                  \
 do {                                                              \
     int res = (call);                                             \
-    if (res) {                                                   \
-        fprintf(stderr, "[ERR] in %s:%d: %s -> %s", __FILE__, __LINE__, #call, strerror(res));  \
+    if (res) {                                                    \
+        LOG_ERR("%s: %s", #call, strerror(res));                  \
         goto ERROR_BLOCK;                                         \
     }                                                             \
 } while (0)

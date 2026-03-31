@@ -15,25 +15,6 @@
 #define SHM_SIZE (sizeof(shm_sync_block))
 
 #include "log.h"
-#ifndef LOG
-#include <stdio.h>
-#define LOG(fstr, ...)                      \
-do {                                        \
-    fprintf(stderr, fstr, ##__VA_ARGS__);   \
-} while(0);
-#endif
-
-#define ASSERT_SHM_MEMORY(m) \
-    do { \
-        if (m == NULL) { \
-            fprintf(stderr, "Metrics is NULL\n"); \
-            exit(EXIT_FAILURE); \
-        } \
-        if (m->data == NULL) { \
-            fprintf(stderr, "Metrics data is NULL\n"); \
-            exit(EXIT_FAILURE); \
-        } \
-    } while (0)
 
 static uint64_t current_time_micros() {
     struct timespec ts;
@@ -46,11 +27,11 @@ int open_shared_memory(shm_mem_chunk* mem_chunk, const char *cb_name, size_t mem
     void *mem = {0};
 
     if (cb_name[0] != '/') {
-        fprintf(stderr, "Name must start with '/'\n");
+        LOG_ERR("name must start with '/'");
         goto ERROR_BLOCK;
     }
     if (strlen(cb_name) >= NAME_MAX) {
-        fprintf(stderr, "Name is too long\n");
+        LOG_ERR("name is too long");
         goto ERROR_BLOCK;
     }
     SAFE_POSIX_CALL_WITH_RES(fd, shm_open(cb_name, O_CREAT | O_RDWR , 0666), -1);
@@ -177,7 +158,7 @@ int shared_lock(pthread_mutex_t *mutex) {
         // Previous owner died while holding the lock.
         // Repair shared state to a consistent point here.
         // ...
-        printf("shard_lock: EOWNERDEAD\n");
+        LOG_ERR("shared_lock: EOWNERDEAD, recovering");
         // Tell the system the state is now consistent:
         pthread_mutex_consistent(mutex);
         return 0;
