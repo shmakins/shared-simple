@@ -6,7 +6,7 @@ use Scalar::Util qw(blessed reftype looks_like_number);
 
 BEGIN { use_ok('Shared::Simple') }
 
-my $obj = Shared::Simple->new('testshm');
+my $obj = Shared::Simple->new('testshm', Shared::Simple::EXCLUSIVE);
 
 ok(defined $obj,                          'new() returns a value');
 is(blessed($obj), 'Shared::Simple',       'object is blessed into Shared::Simple');

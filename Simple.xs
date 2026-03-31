@@ -8,15 +8,17 @@
 #include <sys/mman.h>
 #include <stdatomic.h>
 #include "src/shared.h"
+#include "src/log.h"
 
 uint64_t p_time;
 
 MODULE = Shared::Simple		PACKAGE = Shared::Simple
 
 SV*
-new(class, name)
+new(class, name, mode = SHM_OPEN_SHARED)
     SV*   class
     char* name
+    int   mode
   PREINIT:
     process*           p;
     shm_control_block* blk;
@@ -27,6 +29,13 @@ new(class, name)
     if (snprintf(ctrl_name, sizeof(ctrl_name), "/%s",      name) >= (int)sizeof(ctrl_name) ||
         snprintf(data_name, sizeof(data_name), "/%s_data", name) >= (int)sizeof(data_name)) {
         croak("Shared::Simple::new: name too long");
+    }
+
+    if (mode == SHM_OPEN_EXCLUSIVE) {
+        /* Wipe any existing segments so we always start with a clean slate.
+           Errors are ignored — the segments may not exist yet. */
+        shm_unlink(ctrl_name);
+        shm_unlink(data_name);
     }
 
     Newxz(p, 1, process);
@@ -54,11 +63,24 @@ new(class, name)
             croak("Shared::Simple::new: failed to create data block '%s'", data_name);
         }
         ht_init_table(&p->table, caps, p->data_blk.data);
-        atomic_store_explicit(&blk->data_size, (uint64_t)data_size, memory_order_release);
+        /* data_size must be visible before init_state — release ordering ensures
+           that any process seeing SHM_INIT_DONE also sees the correct data_size. */
+        atomic_store_explicit(&blk->data_size,  (uint64_t)data_size, memory_order_release);
+        atomic_store_explicit(&blk->init_state, SHM_INIT_DONE,       memory_order_release);
+        LOG("create new shm %s with %llu\n", blk->name, (unsigned long long)blk->data_size);
 
     } else if (rc == 0) {
-        /* already initialized — attach to the existing data block */
-        if (open_table_in_shm(p) != 0) {
+        /* already initialized — acquire the mutex before attaching so we
+           cannot race with a concurrent reallocate() (Race 3a fix). */
+        LOG("attaching to already initialized shm %s with %llu\n", blk->name, (unsigned long long)blk->data_size);
+        if (shared_lock(&blk->lock) != 0) {
+            munmap(p->cntrl_blk.data, p->cntrl_blk.size);
+            Safefree(p);
+            croak("Shared::Simple::new: failed to acquire lock for attach");
+        }
+        int tbl_rc = open_table_in_shm(p);
+        pthread_mutex_unlock(&blk->lock);
+        if (tbl_rc != 0) {
             munmap(p->cntrl_blk.data, p->cntrl_blk.size);
             Safefree(p);
             croak("Shared::Simple::new: failed to open existing data block");
@@ -115,6 +137,15 @@ put(self, key, value)
     if (shared_lock(&blk->lock) != 0)
         croak("Shared::Simple::put: failed to acquire lock");
 
+    /* Race 3b: re-attach if another process resized the data block */
+    if ((uint64_t)p->data_blk.size !=
+            atomic_load_explicit(&blk->data_size, memory_order_acquire)) {
+        if (open_table_in_shm(p) != 0) {
+            pthread_mutex_unlock(&blk->lock);
+            croak("Shared::Simple::put: failed to re-attach resized data block");
+        }
+    }
+
     err = ht_insert(&p->table, kstr, val_buf, &stats);
     if (err == OA_HASH_ERR_INDEX_FULL || err == OA_HASH_ERR_DATA_FULL) {
         Sizes new_caps = ht_resize_table(&p->table, 2);
@@ -156,6 +187,15 @@ get(self, key)
     if (shared_lock(&blk->lock) != 0)
         croak("Shared::Simple::get: failed to acquire lock");
 
+    /* Race 3b: re-attach if another process resized the data block */
+    if ((uint64_t)p->data_blk.size !=
+            atomic_load_explicit(&blk->data_size, memory_order_acquire)) {
+        if (open_table_in_shm(p) != 0) {
+            pthread_mutex_unlock(&blk->lock);
+            croak("Shared::Simple::get: failed to re-attach resized data block");
+        }
+    }
+
     err = ht_lookup(&p->table, kstr, &entry);
     pthread_mutex_unlock(&blk->lock);
 
@@ -181,3 +221,10 @@ DESTROY(self)
     if (p->cntrl_blk.data)
         munmap(p->cntrl_blk.data, p->cntrl_blk.size);
     Safefree(p);
+
+BOOT:
+{
+    HV *stash = gv_stashpv("Shared::Simple", GV_ADD);
+    newCONSTSUB(stash, "SHARED",    newSViv(SHM_OPEN_SHARED));
+    newCONSTSUB(stash, "EXCLUSIVE", newSViv(SHM_OPEN_EXCLUSIVE));
+}

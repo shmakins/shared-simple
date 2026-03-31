@@ -36,7 +36,9 @@ int open_shared_memory(shm_mem_chunk* mem_chunk, const char *cb_name, size_t mem
     }
     SAFE_POSIX_CALL_WITH_RES(fd, shm_open(cb_name, O_CREAT | O_RDWR , 0666), -1);
     struct stat st;
-    if (fstat(fd, &st) == 0 && st.st_size == 0) {
+    /* Race 2 fix: also ftruncate when the file exists but is smaller than
+       requested — this handles the resize (grow) case in reallocate(). */
+    if (fstat(fd, &st) == 0 && st.st_size < (off_t)mem_size) {
         SAFE_POSIX_CALL(ftruncate(fd, mem_size), -1);
     }
     SAFE_POSIX_CALL_WITH_RES(mem, mmap(0, mem_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0), 0);
@@ -59,20 +61,28 @@ int try_lock_shm_for_init(shm_control_block* blk, uint64_t timeout_ms) {
     if (!blk) {
         return -1;
     }
-    //Try to set maximum value as temporary marker for other processes
-    // memory is initialized right at the moment, they need to wait
-    uint64_t expected_size = 0;
-    uint64_t tmp_size = UINT64_MAX;
-    uint64_t start_time = current_time_micros();
-    while ( atomic_load_explicit(&blk->data_size, memory_order_acquire) == tmp_size ) {
-        // memory initialized by other process wait for it
-        if (start_time + timeout_ms * 1000 < current_time_micros()) {
-            // Wait for other process finishes initialization or stop if timeout
-            LOG("shm_control_block::init_shared_memory: %llu , %llu timed out\n", (unsigned long long)start_time, (unsigned long long)current_time_micros());
+
+    /* Try to claim initialization: SHM_UNINIT(0) -> SHM_INIT_IN_PROGRESS(1) */
+    int expected = SHM_UNINIT;
+    if (atomic_compare_exchange_strong_explicit(
+            &blk->init_state, &expected,
+            SHM_INIT_IN_PROGRESS,
+            memory_order_acq_rel, memory_order_acquire)) {
+        return 1; /* won the race — caller must initialize */
+    }
+
+    /* Lost the race: spin until the winner reaches SHM_INIT_DONE or timeout */
+    uint64_t deadline = current_time_micros() + timeout_ms * 1000;
+    while (atomic_load_explicit(&blk->init_state, memory_order_acquire)
+               == SHM_INIT_IN_PROGRESS) {
+        if (current_time_micros() > deadline) {
+            LOG("try_lock_shm_for_init: timed out waiting for init\n");
             return -1;
         }
     }
-    return atomic_compare_exchange_strong(&blk->data_size, &expected_size, tmp_size);
+
+    return (atomic_load_explicit(&blk->init_state, memory_order_acquire)
+                == SHM_INIT_DONE) ? 0 : -1;
 }
 
 int open_table_in_shm(process *pp) {

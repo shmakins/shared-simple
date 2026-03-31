@@ -1,6 +1,22 @@
 use 5.010;
 use ExtUtils::MakeMaker;
 
+package MY;
+sub postamble {
+    return <<'RULES';
+src/shared$(OBJ_EXT): src/shared.c
+	$(CCCMD) $(CCCDLFLAGS) -I$(PERL_INC) $(PASTHRU_DEFINE) $(DEFINE) $(INC) src/shared.c -o src/shared$(OBJ_EXT)
+
+src/oa_hash$(OBJ_EXT): src/oa_hash.c
+	$(CCCMD) $(CCCDLFLAGS) -I$(PERL_INC) $(PASTHRU_DEFINE) $(DEFINE) $(INC) src/oa_hash.c -o src/oa_hash$(OBJ_EXT)
+
+README: lib/Shared/Simple.pm
+	$(PERL) -MPod::Text -e "pod2text(q(lib/Shared/Simple.pm))" > README
+RULES
+}
+
+package main;
+
 my ($libs, $define);
 if ($^O eq 'darwin') {
     $libs   = '-lpthread';
@@ -20,5 +36,6 @@ WriteMakefile(
     LIBS              => [$libs],
     DEFINE            => $define,
     INC               => '-I. -Isrc',
-    OBJECT            => 'Simple$(OBJ_EXT) src/shared.c src/oa_hash.c',
+    OBJECT            => 'Simple$(OBJ_EXT) src/shared$(OBJ_EXT) src/oa_hash$(OBJ_EXT)',
+    dist              => { PREOP => '$(PERL) -MPod::Text -e "pod2text(q(lib/Shared/Simple.pm))" > README' },
 );

@@ -36,7 +36,12 @@ Shared::Simple - Inter-process shared memory key-value store
 
   use Shared::Simple;
 
-  # Create or attach to a named shared memory segment
+  # First process: create a fresh segment (cleans up any stale leftovers)
+  my $shm = Shared::Simple->new('myapp', Shared::Simple::EXCLUSIVE);
+
+  # Subsequent processes: attach to the existing segment
+  my $shm = Shared::Simple->new('myapp', Shared::Simple::SHARED);
+  # or simply omit the mode SHARED is the default
   my $shm = Shared::Simple->new('myapp');
 
   # Store a value
@@ -61,12 +66,34 @@ automatically when it runs out of space.
 =head2 new
 
   my $shm = Shared::Simple->new($name);
+  my $shm = Shared::Simple->new($name, $mode);
 
 Opens or creates a POSIX shared memory segment identified by C<$name>.
-The first process to call C<new> for a given name initialises the
-segment; subsequent processes attach to the existing one.  If another
-process is in the middle of initialising the segment, C<new> will wait
-up to five seconds before croaking with a timeout error.
+
+C<$mode> controls how an existing segment is handled and must be one of
+the two constants exported by this module:
+
+=over 4
+
+=item C<Shared::Simple::SHARED> (default)
+
+Create-or-attach semantics.  If the named segment does not yet exist it
+is created and initialised; if it already exists the process attaches to
+it.  This is the right mode for every worker that shares data with
+others.  If another process is currently initialising the segment,
+C<new> will wait up to five seconds before croaking with a timeout
+error.
+
+=item C<Shared::Simple::EXCLUSIVE>
+
+Fresh-start semantics.  Any existing segment with this name is unlinked
+before the new one is created, guaranteeing a clean, empty hash table.
+Use this once at program startup -- typically in the parent process
+before forking -- to ensure a consistent initial state regardless of
+leftovers from previous runs.  See L</CAVEATS> for important
+restrictions.
+
+=back
 
 C<$name> must be a non-empty string short enough to form a valid POSIX
 shared memory name (roughly C<NAME_MAX - 1> characters on the target
@@ -131,6 +158,34 @@ the filesystem (e.g. with C<shm_unlink(3)>); destroying the Perl object
 only detaches the mapping.
 
 =back
+
+=head1 CAVEATS
+
+=head2 EXCLUSIVE mode is not safe to call concurrently
+
+C<EXCLUSIVE> unlinks the underlying POSIX shared memory objects and
+recreates them from scratch.  This is an inherently destructive,
+non-atomic sequence of operations.  If two or more processes call
+C<new> with C<EXCLUSIVE> for the same name at the same time, they will
+race to destroy each other's live segment, causing data corruption,
+invalid internal state, and unpredictable failures in every process
+sharing that segment.
+
+B<Only one process must ever call C<new> with C<EXCLUSIVE> for a given
+name at any one time>, and no other process should be attached to the
+segment when it does so.  The intended pattern is:
+
+  # Parent / coordinator -- runs once before workers start
+  Shared::Simple->new('myapp', Shared::Simple::EXCLUSIVE);
+
+  # Workers -- fork after the parent has finished initialising
+  for (1 .. $N) {
+      fork or do {
+          my $shm = Shared::Simple->new('myapp', Shared::Simple::SHARED);
+          ...;
+          exit;
+      };
+  }
 
 =head1 AUTHOR
 

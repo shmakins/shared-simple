@@ -10,14 +10,27 @@
 #include <stdint.h>
 #define NAME_MAX 255
 
+typedef enum {
+    SHM_UNINIT           = 0, /* kernel zero-initializes new shm objects */
+    SHM_INIT_IN_PROGRESS = 1,
+    SHM_INIT_DONE        = 2,
+} shm_init_state;
+
+typedef enum {
+    SHM_OPEN_SHARED    = 0, /* create if absent, attach if present */
+    SHM_OPEN_EXCLUSIVE = 1, /* unlink any existing segments, always create fresh */
+} shm_open_mode;
+
 /** shared memory control block representation
  * control block is used for synchronizing access to shared memory and storing its metadata
  * it is fixed size and should never be resizes or reallocated
- * data_size - size of dynamic shared memory where hash table is stored
- * name - file name of dynamic shared memory (without /dev/shm)
- * lock - mutex for synchronizing access to shared memory
+ * init_state - initialization state machine (0=uninit, 1=in progress, 2=done)
+ * data_size  - size of dynamic shared memory where hash table is stored
+ * name       - file name of dynamic shared memory (without /dev/shm)
+ * lock       - mutex for synchronizing access to shared memory
  */
 typedef struct shm_control_block {
+    ATOMIC(int)      init_state;
     ATOMIC(uint64_t) data_size;
     char name[NAME_MAX];
     pthread_mutex_t lock;
@@ -51,11 +64,13 @@ typedef struct {
  */
 int open_shared_memory(shm_mem_chunk *mem_chunk, const char *name, size_t mem_size);
 
-/** checks if shared memory is initialized, if not try to lock it for initialization
+/** checks init_state and races to claim initialization
  *
  * @param blk pointer to shared memory control block
- * @param timeout_ms timeout in milliseconds to wait for initialization by other process
- * @return -1 if timeout occurred, 0 if locked already initialized, 1 if locked and ready for initialization
+ * @param timeout_ms timeout in milliseconds to wait when another process is initializing
+ * @return  1 — won the race (caller must initialize, then set init_state = SHM_INIT_DONE)
+ *          0 — already initialized (caller should attach)
+ *         -1 — timeout or unexpected state
  */
 int try_lock_shm_for_init(shm_control_block *blk, uint64_t timeout_ms);
 /** copies existing hash table to local memory, resizes shared memory and copies table back

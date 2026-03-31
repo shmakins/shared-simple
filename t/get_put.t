@@ -5,7 +5,7 @@ use Test::More tests => 13;
 
 BEGIN { use_ok('Shared::Simple') }
 
-my $obj = Shared::Simple->new('testshm_getput');
+my $obj = Shared::Simple->new('testshm_getput', Shared::Simple::EXCLUSIVE);
 
 # get on missing key returns undef
 ok(!defined $obj->get('nosuchkey'), 'get returns undef for missing key');
