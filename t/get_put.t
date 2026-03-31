@@ -1,7 +1,7 @@
 use strict;
 use warnings;
 
-use Test::More tests => 13;
+use Test::More tests => 20;
 
 BEGIN { use_ok('Shared::Simple') }
 
@@ -42,3 +42,16 @@ like($@, qr/value must not be empty/, 'put croaks on empty value');
 
 eval { $obj->put('k', 'x' x 33) };
 like($@, qr/value must not exceed 32 bytes/, 'put croaks on value over 32 bytes');
+
+# get_size
+is($obj->get_size, 2, 'get_size returns correct pair count');
+$obj->put('another', 'val');
+is($obj->get_size, 3, 'get_size increments after put');
+
+# get_all
+my $all = $obj->get_all;
+ok(ref($all) eq 'HASH',       'get_all returns a hashref');
+is($all->{hello},   'updated', 'get_all contains correct value for hello');
+is($all->{maxkey},  'x' x 32, 'get_all contains correct value for maxkey');
+is($all->{another}, 'val',     'get_all contains correct value for another');
+is(scalar keys %$all, 3,       'get_all hashref has correct number of keys');

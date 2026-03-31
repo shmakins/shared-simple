@@ -87,7 +87,6 @@ int try_lock_shm_for_init(shm_control_block* blk, uint64_t timeout_ms) {
 
 int open_table_in_shm(process *pp) {
     shm_control_block* blk = pp->cntrl_blk.data;
-    LOG("open_dynamic_memory() got the lock but already initialized %s with %llu\n", blk->name, (unsigned long long)blk->data_size);
     if (pp->data_blk.data) {
         munmap(pp->data_blk.data, pp->data_blk.size);
     }

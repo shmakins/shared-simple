@@ -209,6 +209,64 @@ get(self, key)
   OUTPUT:
     RETVAL
 
+IV
+get_size(self)
+    SV* self
+  PREINIT:
+    process* p;
+    Sizes    sizes;
+  CODE:
+    p              = INT2PTR(process*, SvIV(SvRV(self)));
+    sizes.storable = atomic_load_explicit(&p->table.sizes->sizes, memory_order_acquire);
+    RETVAL         = (IV)sizes.index;
+  OUTPUT:
+    RETVAL
+
+SV*
+get_all(self)
+    SV* self
+  PREINIT:
+    process*           p;
+    shm_control_block* blk;
+    Sizes              capacities;
+    HV*                result;
+    uint32_t           i;
+    HashEntry          entry;
+  CODE:
+    p   = INT2PTR(process*, SvIV(SvRV(self)));
+    blk = (shm_control_block*) p->cntrl_blk.data;
+
+    if (shared_lock(&blk->lock) != 0)
+        croak("Shared::Simple::get_all: failed to acquire lock");
+
+    if ((uint64_t)p->data_blk.size !=
+            atomic_load_explicit(&blk->data_size, memory_order_acquire)) {
+        if (open_table_in_shm(p) != 0) {
+            pthread_mutex_unlock(&blk->lock);
+            croak("Shared::Simple::get_all: failed to re-attach resized data block");
+        }
+    }
+
+    result      = newHV();
+    capacities.storable = atomic_load_explicit(&p->table.sizes->capacities, memory_order_acquire);
+
+    for (i = 0; i < capacities.index; i++) {
+        HashIndexEntry* idx = p->table.index_entries + i;
+        Key k = { .storable = atomic_load_explicit(&idx->key, memory_order_acquire) };
+        if (k.status != COMMITED)
+            continue;
+        ht_get_entry(&p->table, idx, &entry);
+        hv_store(result,
+                 entry.key, strlen(entry.key),
+                 newSVpvn(entry.value, strnlen(entry.value, VALUE_SIZE)),
+                 0);
+    }
+
+    pthread_mutex_unlock(&blk->lock);
+    RETVAL = newRV_noinc((SV*)result);
+  OUTPUT:
+    RETVAL
+
 void
 DESTROY(self)
     SV* self

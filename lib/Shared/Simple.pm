@@ -135,6 +135,22 @@ success, or C<undef> if the key does not exist.
 C<$key> must be a defined, non-empty string; otherwise the method
 croaks.
 
+=head2 get_size
+
+  my $n = $shm->get_size;
+
+Returns the number of key-value pairs currently stored in the shared
+segment as an integer.
+
+=head2 get_all
+
+  my $href = $shm->get_all;
+
+Returns a reference to a Perl hash containing every key-value pair
+currently stored in the shared segment.  The returned hash is a
+snapshot taken under the lock; it is independent of the shared memory
+and safe to read or modify after the call returns.
+
 =head1 CONCURRENCY
 
 All operations acquire a process-shared POSIX mutex before touching
