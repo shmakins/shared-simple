@@ -12,6 +12,9 @@ src/oa_hash$(OBJ_EXT): src/oa_hash.c
 
 README: lib/Shared/Simple.pm
 	$(PERL) -MPod::Text -e "pod2text(q(lib/Shared/Simple.pm))" > README
+
+README.md: lib/Shared/Simple.pm
+	$(PERL) -MPod::Markdown -e "Pod::Markdown->new->filter(q(lib/Shared/Simple.pm))" > README.md
 RULES
 }
 
